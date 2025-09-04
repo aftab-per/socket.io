@@ -76,7 +76,7 @@ export interface Handshake {
    */
   auth: { [key: string]: any };
 }
-
+function noop() {}
 export class Socket extends EventEmitter {
   public readonly id: SocketId;
   public readonly handshake: Handshake;
@@ -115,6 +115,8 @@ export class Socket extends EventEmitter {
     this.connected = true;
     this.disconnected = false;
     this.handshake = this.buildHandshake(auth);
+    // prevents crash when the socket receives an "error" event without listener
+    this.on("error", noop);
   }
 
   /**
@@ -417,9 +419,12 @@ export class Socket extends EventEmitter {
    * @private
    */
   _onerror(err): void {
-    if (this.listeners("error").length) {
-      super.emit("error", err);
-    } else {
+    // CVE-2024-38355 fix:
+    // Attempt to emit the "error" event to user-defined listeners.
+    // If no listener is registered (super.emit() returns false),
+    // log the error instead of letting Node.js crash due to
+    // an unhandled "error" event.
+    if (!super.emit("error", err)) {
       console.error("Missing error handler on `socket`.");
       console.error(err.stack);
     }
